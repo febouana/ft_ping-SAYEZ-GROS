@@ -6,6 +6,8 @@ void usage_error(void)
 	exit(64);
 }
 
+// sudo ./ft_ping '-?'
+// sudo ./ft_ping --help
 void print_help(void)
 {
 	printf("Usage: ft_ping [OPTION...] HOST ...\n");

@@ -30,7 +30,7 @@ static int resolve(t_ping *p)
 {
 	struct addrinfo hints, *res;
 
-	memset(&hints, 0, sizeof(hints));
+	memset(&hints, 0, sizeof(hints));	
 	hints.ai_family = AF_INET;
 	hints.ai_socktype = SOCK_RAW;
 	if (getaddrinfo(p->host, NULL, &hints, &res) != 0 || !res)
@@ -173,8 +173,13 @@ static void ping_loop(t_ping *p)
 }
 
 /*
-getopt() sert a parcourir les args et a reconnaitre les options (// -v)
-opt est une var entiere qui recoit le resultat de getopt()
+RAPPEL OPT :
+getopt() sert a parcourir les args et a reconnaitre les options (ici -v).
+opt est une var entiere qui recoit le resultat de getopt().
+optopt (dans le else) recoit l'option invalide, s'il en trouve une.
+optind est le prochain arg (ici le nom de domaine) a examiner apres avoir consulter les options... 
+...mais si optind >= argc c'est qu'il n'y a plus d'args (ici nom de domaine).
+opterr controle l'affichage auto des erreurs de getopt. ce qu'on ne veut pas on a les notres (dans le else) donc declaration a 0 car initialement a 1 et afficherai qlq chose sinon.
 */
 int main(int argc, char **argv)
 {
@@ -183,7 +188,7 @@ int main(int argc, char **argv)
 	int               opt;
 
 	memset(&p, 0, sizeof(p));
-	opterr = 0;
+	opterr = 0; //? opterr n'affiche pas son propre msg d'erreur car == 0, on affiche le notre si besoin dans le else
 	for (opt = 1; opt < argc; opt++) 
     {
 		if (!strcmp(argv[opt], "-?") || !strcmp(argv[opt], "--help")) 
@@ -194,6 +199,7 @@ int main(int argc, char **argv)
 	}
 	while ((opt = getopt(argc, argv, "v")) != -1) 
     {
+		// printf("opt=%c|optind=%d\n", optopt, optind);
 		if (opt == 'v')
 			p.verbose = 1;
 		else 
@@ -202,12 +208,16 @@ int main(int argc, char **argv)
 			usage_error();
 		}
 	}
+	// printf("optind=%d(after while)\n", optind);
+	//? optind repart sur l'index du premier argument non option mm si depassé (ex: ./ft_ping example.com -v) et ne tombe pas dans le if 
 	if (optind >= argc) 
     {
 		fprintf(stderr, "ping: missing host operand\n");
 		usage_error();
 	}
+	
 	p.host = argv[optind];
+	// printf("argv[optind]=%s\n", argv[optind]);
 	if (resolve(&p) < 0) 
     {
 		fprintf(stderr, "ping: unknown host\n");
@@ -216,14 +226,13 @@ int main(int argc, char **argv)
 	p.sock = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
 	if (p.sock < 0) 
     {
-		fprintf(stderr, "ping: Lacking privilege for icmp socket.\n");
+		fprintf(stderr, "ping: Lacking privilege for icmp socket.\n"); //? sudo
 		return (1);
 	}
-	p.id = getpid() & 0xffff;
+	p.id = getpid() & 0xffff; //? & 0xffff conserve seulement les 16 bits de poids faible du PID. 0xffff correspond à seize bits à 1. C’est adapté parce que p.id est un uint16_t et que le champ identifiant ICMP fait 16 bits. Cet identifiant sert ensuite à reconnaître les réponses qui correspondent aux requêtes envoyées par ce processus. Le masque est explicite, mais comme p.id est déjà un uint16_t, l’affectation tronquerait de toute façon les bits au-delà de 16. Dans send_echo, htons(p->id) convertit ensuite l’identifiant en ordre d’octets réseau pour le paquet.
 	memset(&sa, 0, sizeof(sa));
 	sa.sa_handler = on_sigint;
 	sigaction(SIGINT, &sa, NULL);
-
 	printf("PING %s (%s): %d data bytes", p.host, p.ip_str, DATALEN);
 	if (p.verbose)
 		printf(", id 0x%04x = %u", p.id, p.id);
@@ -233,3 +242,24 @@ int main(int argc, char **argv)
 	close(p.sock);
 	return (p.recv > 0 ? 0 : 1);
 }
+
+//*TODOLIST:
+//- revoir les structs (// t_ping p) 
+//- reprendre lecture/revision a partir de ping_lopp()
+
+/*
+!Foutre ping stats dans une boucle si plusieurs args pour gerer ce cas ? : 
+ » iping google.com google.com google.com
+PING google.com (142.251.39.206): 56 data bytes
+64 bytes from 142.251.39.206: icmp_seq=0 ttl=115 time=3.046 ms
+64 bytes from 142.251.39.206: icmp_seq=1 ttl=115 time=3.347 ms
+^C--- google.com ping statistics ---
+2 packets transmitted, 2 packets received, 0% packet loss
+round-trip min/avg/max/stddev = 3.046/3.196/3.347/0.151 ms
+PING google.com (142.251.39.206): 56 data bytes
+--- google.com ping statistics ---
+1 packets transmitted, 0 packets received, 100% packet loss
+PING google.com (142.251.39.206): 56 data bytes
+--- google.com ping statistics ---
+1 packets transmitted, 0 packets received, 100% packet loss
+*/

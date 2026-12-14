@@ -17,8 +17,8 @@
 #include <time.h>
 #include <unistd.h>
 
-#define DATALEN 56
-#define PKTLEN  (ICMP_MINLEN + DATALEN)
+#define DATALEN 56 //? taille données envoyées apres en-tete icmp (ICMP_MINLEN) de 8octets
+#define PKTLEN  (ICMP_MINLEN + DATALEN) //? taille maximale du paquet 64octets entre l'en-tete et les données (On ne gere pas nous meme l'en tete IPv4, mais elle est bien gérée par le noyau)
 
 typedef struct s_ping {
 	int                 sock;
