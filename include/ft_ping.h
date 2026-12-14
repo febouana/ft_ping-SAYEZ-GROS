@@ -36,4 +36,11 @@ typedef struct s_ping {
 	double              rtt_sum2;
 } t_ping;
 
+// ft_ping_print.c
+void usage_error(void);
+void print_help(void);
+const char *icmp_err_str(int type, int code);
+void dump_ip_header(const struct ip *ip, const struct icmp *ic);
+void print_stats(t_ping *p);
+
 #endif

@@ -1,0 +1,6 @@
+RAPPEL :
+
+pk que des fn static dans un mm fichier ? 
+- encapsulation + un peu plus secu mais en brr + mais surtout mieux optimiser pour le compilateur car catpre direct que les fonctions seront utilisees dans un meme fichier
+
+FT_PING :

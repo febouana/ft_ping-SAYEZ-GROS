@@ -1,5 +1,7 @@
 NAME = ft_ping
-SRC = ft_ping.c
+SRC = src/ft_ping.c \
+		src/ft_ping_print.c \
+
 OBJ = $(SRC:.c=.o)
 CC = gcc
 CFLAGS = -Wall -Wextra -Werror
