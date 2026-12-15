@@ -30,12 +30,12 @@ static int resolve(t_ping *p)
 {
 	struct addrinfo hints, *res;
 
-	memset(&hints, 0, sizeof(hints));	
+	ft_memset(&hints, 0, sizeof(hints));	
 	hints.ai_family = AF_INET;
 	hints.ai_socktype = SOCK_RAW;
 	if (getaddrinfo(p->host, NULL, &hints, &res) != 0 || !res)
 		return (-1);
-	memcpy(&p->dest, res->ai_addr, sizeof(p->dest));
+	ft_memcpy(&p->dest, res->ai_addr, sizeof(p->dest));
 	freeaddrinfo(res);
 	inet_ntop(AF_INET, &p->dest.sin_addr, p->ip_str, sizeof(p->ip_str));
 	return (0);
@@ -48,13 +48,13 @@ static int send_echo(t_ping *p)
 	struct timeval  tv;
 	int             i;
 
-	memset(pkt, 0, sizeof(pkt));
+	ft_memset(pkt, 0, sizeof(pkt));
 	ic->icmp_type = ICMP_ECHO;
 	ic->icmp_code = 0;
 	ic->icmp_id = htons(p->id);
 	ic->icmp_seq = htons(p->seq);
 	gettimeofday(&tv, NULL);
-	memcpy(ic->icmp_data, &tv, sizeof(tv));
+	ft_memcpy(ic->icmp_data, &tv, sizeof(tv));
 	for (i = sizeof(tv); i < DATALEN; i++)
 		ic->icmp_data[i] = (uint8_t)i;
 	ic->icmp_cksum = 0;
@@ -92,7 +92,7 @@ static void handle_reply(t_ping *p, uint8_t *buf, ssize_t n)
 		if (ntohs(ic->icmp_id) != p->id || len < ICMP_MINLEN + (int)sizeof(sent))
 			return;
 		gettimeofday(&now, NULL);
-		memcpy(&sent, ic->icmp_data, sizeof(sent));
+		ft_memcpy(&sent, ic->icmp_data, sizeof(sent));
 		rtt = (now.tv_sec - sent.tv_sec) * 1000.0 + (now.tv_usec - sent.tv_usec) / 1000.0;
 		p->recv++;
 		if (p->recv == 1 || rtt < p->rtt_min) 
@@ -123,25 +123,26 @@ static void handle_reply(t_ping *p, uint8_t *buf, ssize_t n)
 	}
 }
 
-static void ping_loop(t_ping *p)
+static void ping_loop(t_ping *data)
 {
-	sigset_t        block, orig;
-	fd_set          rfds;
-	struct timespec next, now, wait;
+	sigset_t        block; //? contient les signaux qu'on veut bloquer temporairement, ici SIGINT
+	sigset_t		orig; //? masque de signaux initial, sauvegardé pour pouvoir les restaurer. pselect utilise ce masque pendant son attente permettant de recevoir SIGINT 
+	fd_set          rfds; //? ensemble de descripteurs surveilles par pselect. on y place data->sock
+	struct timespec next, now, wait; //? h prevu pour le prochain envoi | h actuelle | duree max d'attente donne a pselect calcule jusqu'a next
 	uint8_t         buf[1500];
-	ssize_t         n;
-	int             r;
+	ssize_t         n; //? nb d'octets recu
+	int             res;
 
-	sigemptyset(&block);
-	sigaddset(&block, SIGINT);
-	sigprocmask(SIG_BLOCK, &block, &orig);
+	sigemptyset(&block); //? initialise block comme un ensemble vide par secu
+	sigaddset(&block, SIGINT); //? on ajoute SIGINT
+	sigprocmask(SIG_BLOCK, &block, &orig); //? bloque SIGINT et sauvegarde dans orig le masque precedent
 	clock_gettime(CLOCK_MONOTONIC, &next);
-	while (!g_stop) 
+	while (!g_stop)
     {
 		clock_gettime(CLOCK_MONOTONIC, &now);
-		if (now.tv_sec > next.tv_sec || (now.tv_sec == next.tv_sec && now.tv_nsec >= next.tv_nsec)) 
+		if (now.tv_sec > next.tv_sec || (now.tv_sec == next.tv_sec && now.tv_nsec >= next.tv_nsec)) //? verifie si now a atteint ou depassé next pour send ou pas
         {
-			send_echo(p);
+			send_echo(data);
 			next.tv_sec += 1;
 			continue;
 		}
@@ -153,20 +154,20 @@ static void ping_loop(t_ping *p)
 			wait.tv_nsec += 1000000000L;
 		}
 		FD_ZERO(&rfds);
-		FD_SET(p->sock, &rfds);
-		r = pselect(p->sock + 1, &rfds, NULL, NULL, &wait, &orig);
-		if (r < 0) 
+		FD_SET(data->sock, &rfds);
+		res = pselect(data->sock + 1, &rfds, NULL, NULL, &wait, &orig);
+		if (res) 
         {
 			if (errno == EINTR)
 				continue;
 			perror("ping: pselect");
 			break;
 		}
-		if (r == 1) 
+		if (res == 1) 
         {
-			n = recv(p->sock, buf, sizeof(buf), 0);
+			n = recv(data->sock, buf, sizeof(buf), 0);
 			if (n > 0)
-				handle_reply(p, buf, n);
+				handle_reply(data, buf, n);
 		}
 	}
 	sigprocmask(SIG_SETMASK, &orig, NULL);
@@ -183,15 +184,15 @@ opterr controle l'affichage auto des erreurs de getopt. ce qu'on ne veut pas on 
 */
 int main(int argc, char **argv)
 {
-	t_ping            p;
+	t_ping            data;
 	struct sigaction  sa;
 	int               opt;
 
-	memset(&p, 0, sizeof(p));
+	ft_memset(&data, 0, sizeof(data));
 	opterr = 0; //? opterr n'affiche pas son propre msg d'erreur car == 0, on affiche le notre si besoin dans le else
 	for (opt = 1; opt < argc; opt++) 
     {
-		if (!strcmp(argv[opt], "-?") || !strcmp(argv[opt], "--help")) 
+		if (!ft_strcmp(argv[opt], "-?") || !ft_strcmp(argv[opt], "--help")) 
         {
 			print_help();
 			return (0);
@@ -201,7 +202,7 @@ int main(int argc, char **argv)
     {
 		// printf("opt=%c|optind=%d\n", optopt, optind);
 		if (opt == 'v')
-			p.verbose = 1;
+			data.verbose = 1;
 		else 
         {
 			fprintf(stderr, "ping: invalid option -- '%c'\n", optopt);
@@ -216,36 +217,36 @@ int main(int argc, char **argv)
 		usage_error();
 	}
 	
-	p.host = argv[optind];
+	data.host = argv[optind];
 	// printf("argv[optind]=%s\n", argv[optind]);
-	if (resolve(&p) < 0) 
+	if (resolve(&data) < 0) 
     {
 		fprintf(stderr, "ping: unknown host\n");
 		return (1);
 	}
-	p.sock = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
-	if (p.sock < 0) 
+	data.sock = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
+	if (data.sock < 0) 
     {
 		fprintf(stderr, "ping: Lacking privilege for icmp socket.\n"); //? sudo
 		return (1);
 	}
-	p.id = getpid() & 0xffff; //? & 0xffff conserve seulement les 16 bits de poids faible du PID. 0xffff correspond à seize bits à 1. C’est adapté parce que p.id est un uint16_t et que le champ identifiant ICMP fait 16 bits. Cet identifiant sert ensuite à reconnaître les réponses qui correspondent aux requêtes envoyées par ce processus. Le masque est explicite, mais comme p.id est déjà un uint16_t, l’affectation tronquerait de toute façon les bits au-delà de 16. Dans send_echo, htons(p->id) convertit ensuite l’identifiant en ordre d’octets réseau pour le paquet.
-	memset(&sa, 0, sizeof(sa));
+	data.id = getpid() & 0xffff; //? & 0xffff conserve seulement les 16 bits de poids faible du PID. 0xffff correspond à seize bits à 1. C’est adapté parce que p.id est un uint16_t et que le champ identifiant ICMP fait 16 bits. Cet identifiant sert ensuite à reconnaître les réponses qui correspondent aux requêtes envoyées par ce processus. Le masque est explicite, mais comme p.id est déjà un uint16_t, l’affectation tronquerait de toute façon les bits au-delà de 16. Dans send_echo, htons(p->id) convertit ensuite l’identifiant en ordre d’octets réseau pour le paquet.
+	ft_memset(&sa, 0, sizeof(sa));
 	sa.sa_handler = on_sigint;
-	sigaction(SIGINT, &sa, NULL);
-	printf("PING %s (%s): %d data bytes", p.host, p.ip_str, DATALEN);
-	if (p.verbose)
-		printf(", id 0x%04x = %u", p.id, p.id);
+	sigaction(SIGINT, &sa, NULL); //? ctrl+C
+	printf("PING %s (%s): %d data bytes", data.host, data.ip_str, DATALEN);
+	if (data.verbose) //? indique en plus si -v l'id du process
+		printf(", id 0x%04x = %u", data.id, data.id); 
 	printf("\n");
-	ping_loop(&p);
-	print_stats(&p);
-	close(p.sock);
-	return (p.recv > 0 ? 0 : 1);
+	ping_loop(&data);
+	print_stats(&data);
+	close(data.sock);
+	return (data.recv > 0 ? 0 : 1);
 }
 
 //*TODOLIST:
-//- revoir les structs (// t_ping p) 
-//- reprendre lecture/revision a partir de ping_lopp()
+//- (((j'ai sauté la revolution DNS avec resolve)))
+//- reprendre lecture/revision a partir de ping_lopp()/send_echo()
 
 /*
 !Foutre ping stats dans une boucle si plusieurs args pour gerer ce cas ? : 

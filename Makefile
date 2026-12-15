@@ -1,6 +1,7 @@
 NAME = ft_ping
 SRC = src/ft_ping.c \
-		src/ft_ping_print.c \
+		src/ft_ping_display.c \
+		src/ft_ping_utils.c
 
 OBJ = $(SRC:.c=.o)
 CC = gcc

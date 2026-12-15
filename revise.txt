@@ -3,4 +3,42 @@ RAPPEL :
 pk que des fn static dans un mm fichier ? 
 - encapsulation + un peu plus secu mais en brr + mais surtout mieux optimiser pour le compilateur car catpre direct que les fonctions seront utilisees dans un meme fichier
 
-FT_PING :
+=============================================================================================================================================
+=============================================================================================================================================
+=============================================================================================================================================
+=============================================================================================================================================
+=============================================================================================================================================
+
+FT_PING (notes) :
+
+ping de inetutils utilise select et la meme logique que g_stop
+
+=============================================================================================================================================
+
+FT_PING (questions) :
+=============================================================================================================================================
+
+pk g_stop est "volatile"
+- "volatile" indique au compilateur que g_strop peut changer en dehors du flot normal du programme. 
+- Ainsi il doit donc relire la valeur de g_stop dans la boucle while au lieu de supposer qu'elle n'a pas changé.
+
+=============================================================================================================================================
+
+pk utiliser pselect() ? 
+- gestion plus fiable de SIGINT avec block fourni a pselect() et sigprocmask()
+
+=============================================================================================================================================
+
+pk bloquer SIGINT avec "sigset_t block" passé dans pselect et sigprocmask() ?
+- Actuellement :
+  1. SIGINT est bloqué pendant que la boucle verifie g_stop et prepare son attente.
+  2. Si ctrl+C arrive a ce moment-la, le signal reste en attente.
+  3. pselect debloque SIGINT au MOMENT MEME OU IL COMMENCE A ATTENDRE. Le gestionnaire de signal s'execute, pselect se termine avec EINTR, puis la boucle voit g_stop == 1 et s'arrete.
+- Sans ce bloquage, le scenario genant possible est :
+  1. La boucle verifie g_stop : il vaut 0.
+  2. Ctrl+C arrive juste avant pselect. Le gestionnaire de signal s'execute et met g_stop a 1.
+  3. Le programme entre ensuite dans pselect. Le signal a deja ete traité, donc il ne l'interrompt plus. 
+     Le programme peut rester endormi jusqu'a une reponse reseau ou l'expiration du delai, au lieu de s'arreter tout de suite.
+Ici le delai esg au maximum de 1sec. Le blocage avec sigprocmask, combiné au deblocage atomique (// changement de masque) de pselect, ferme cette fenetre et rend l'arret fiable.
+C'est pas si deep que ca mais il peut y avoir du delai au moment de faire ctrl+C si on fait pas ca aussi, voir le prog pourrait rester endormi indefiniment.
+==>==>==> CE CAS LA N'EST PAS GERE PAR PING INETUTILS CAR SELECT PAS PSELECT ET OUI
