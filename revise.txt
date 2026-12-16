@@ -68,3 +68,7 @@ chaque position a un 0 d'un côté et un 1 de l'autre, donc la somme vaut 16 bit
 
 =============================================================================================================================================
 
+comment dest peut me renvoyer un echo reply ? comment connait il la source ? 
+- c'est precise dans l'en-tete IPv4 gere par le noyau
+
+=============================================================================================================================================
