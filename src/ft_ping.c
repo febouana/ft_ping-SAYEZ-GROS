@@ -8,64 +8,117 @@ static void on_sigint(int sig)
 	g_stop = 1;
 }
 
+/*
+? En reseau, un checksum (somme de controle) sert a detecter si des donnees ont ete corrompues pendant la transmission.
+? La fn lit le tampon par mots de 16 bits, additionne, replie les retenues, inverse les bits, convertit en ordre reseau et retourne le resultat. 
+Documentation du checksum officiel d'ICMP :
+	1. Additionner tous les mots de 16 bits dans un compteur de 32 bits.
+	2. Ajouter l'éventuel octet restant si la longueur est impaire.
+	3. Replier la somme sur 16 bits en ajoutant les 16 bits de poids fort aux 16 bits de poids faible, jusqu'à ce que les bits de poids fort soient nuls.
+	4. Retourner le complément à un (inversion de tous les bits) du résultat.
+Exemple : 
+	- Avec les 4 octets : 08 00 00 00
+	- Mots : 0x0800 + 0x0000 = 0x0800
+	- Pas de retenue à replier.
+	- ~0x0800 = 0xF7FF (// htons)
+buf == uint8_t pkt[PKTLEN] ==> donc chaque index de buf contient 1octet/8bits, assez pour contenir 0/255.
+*/
+/*
+==========================================================================
+"p[0] << 8" : (<< : decale les bits de x places vers la gauche)
+	0x12       = 00010010
+	0x12 << 8  = 00010010 00000000 = 0x1200
+==========================================================================
+"| p[1]" : (| : le "OU bit a bit" combine ces deux resultats)
+	0x1200     = "00010010" 00000000
+	0x0034     =  00000000 "00110100"
+	----------------------------------------
+	résultat   = "00010010 00110100" = 0x1234
+==========================================================================
+"(sum & 0xffff) + (sum >> 16)" : garde les 16bits du bas. "&" est un ET bit a bit; 0xFFFF a ses 16 bits a 1.
+: decale les bits de 16 places vers la droite, ce qui recupere la partie haute.
+	sum                  = 0x1FFFF
+	partie basse         = 0xFFFF
+	partie haute         = 0x0001
+	basse + haute        = 0x10000
+==========================================================================
+"(uint16_t)~sum" : Le "~" inverse chaque bit, 0 devient 1 et inversement
+*/
 static uint16_t checksum(void *buf, size_t len)
 {
-	uint32_t       sum = 0;
-	const uint8_t *p = buf;
+	uint32_t		sum = 0; //? 32bits expres pour accumuler les additions sans perdre les retenues si debordement (trucs binaire de con)
+	const uint8_t	*p = buf;
 
 	while (len > 1) 
     {
+		//? lit les octets 2 par 2 et les interpretes comme un nombre de 16bits en recastant
+		//? "p[0] << 8" passe le premier octet en poids fort et le second en poids faible
 		sum += (uint16_t)((p[0] << 8) | p[1]);
+		//? passe au 2 octets d'apres
 		p += 2;
 		len -= 2;
 	}
+	//? gere le dernier octet seul si nb impair
 	if (len)
 		sum += (uint16_t)(p[0] << 8);
-	while (sum >> 16)
+	//? retenue circulaire (end-around carry), on va REPLIER les 16bits toleres et ceux qui debordent possiblement
+	while (sum >> 16) //? while car apres une addition il est possible qu'on redeborde encore
 		sum = (sum & 0xffff) + (sum >> 16);
-	return htons((uint16_t)~sum);
+	return (htons((uint16_t)~sum)); //? "~sum" inverse tous les bits
 }
 
-static int resolve(t_ping *p)
+//? n'accepte pas les adresses IPv6 comme le ping d'inetutils 2.0
+static int resolve(t_ping *data)
 {
-	struct addrinfo hints, *res;
+	struct addrinfo hints; //? struct remplie pour indiquer les resultats souhaitees
+	struct addrinfo *res; //? interface generique entre ft_ping et getaddrinfo()
 
 	ft_memset(&hints, 0, sizeof(hints));	
-	hints.ai_family = AF_INET;
-	hints.ai_socktype = SOCK_RAW;
-	if (getaddrinfo(p->host, NULL, &hints, &res) != 0 || !res)
+	hints.ai_family = AF_INET; //? famille d'adresse a resoudre : IPv4
+	hints.ai_socktype = SOCK_RAW; //? type de socket et protocole associés : raw socket
+	if (getaddrinfo(data->host, NULL, &hints, &res) != 0 || !res)
 		return (-1);
-	ft_memcpy(&p->dest, res->ai_addr, sizeof(p->dest));
-	freeaddrinfo(res);
-	inet_ntop(AF_INET, &p->dest.sin_addr, p->ip_str, sizeof(p->ip_str));
+	//? ai_addr devient la nvl dest utile pour sendto
+	ft_memcpy(&data->dest, res->ai_addr, sizeof(data->dest));
+	freeaddrinfo(res); //! libere les infos allouées mais reste tjr still recheable, pas nous mais la libc (==> essayer directement avec adresse ip valide pour tester)
+	//? conversion de l'adresse binaire en txt printable
+	inet_ntop(AF_INET, &data->dest.sin_addr, data->ip_str, sizeof(data->ip_str));
 	return (0);
 }
-
-static int send_echo(t_ping *p)
+/*
+	1. Creation du tampon pkt de PKTLEN octets.
+	2. Mise a 0 + configure le msg ICMP de type ICMP_ECHO et code 0.
+	3. Place l'id du prog et le num de seq dans l'en-tete, chacun converti en ordre reseau avec "htons()".
+	4. Recupere l'heure d'envoi avec gettimeofday() et le stock dans la struct ic, pour calculer le RTT plus tard.
+	5. Calcul la somme de controle du pkt avec checksum().
+	6. incremente data->seq puis envoi le pkt avec sendto() (sur une socket IPv4 brute sans en-tete IP, le noyau l'ajoute lui-meme).
+	7. Return -1 si echoue OU increment data->sent et return 0.
+*/
+static int send_echo(t_ping *data)
 {
 	uint8_t         pkt[PKTLEN];
-	struct icmp    *ic = (struct icmp *)pkt;
+	struct icmp    *ic = (struct icmp *)pkt; //? pointe le mm espace memoire que pkt
 	struct timeval  tv;
 	int             i;
 
 	ft_memset(pkt, 0, sizeof(pkt));
 	ic->icmp_type = ICMP_ECHO;
 	ic->icmp_code = 0;
-	ic->icmp_id = htons(p->id);
-	ic->icmp_seq = htons(p->seq);
+	ic->icmp_id = htons(data->id);
+	ic->icmp_seq = htons(data->seq);
 	gettimeofday(&tv, NULL);
 	ft_memcpy(ic->icmp_data, &tv, sizeof(tv));
 	for (i = sizeof(tv); i < DATALEN; i++)
 		ic->icmp_data[i] = (uint8_t)i;
-	ic->icmp_cksum = 0;
-	ic->icmp_cksum = checksum(pkt, sizeof(pkt));
-	p->seq++;
-	if (sendto(p->sock, pkt, sizeof(pkt), 0, (struct sockaddr *)&p->dest, sizeof(p->dest)) < 0) 
+	ic->icmp_cksum = 0; //? secu
+	ic->icmp_cksum = checksum(pkt, sizeof(pkt)); //? pkt contient ici la configuration de notre pkt icmp 
+	data->seq++;
+	if (sendto(data->sock, pkt, sizeof(pkt), 0, (struct sockaddr *)&data->dest, sizeof(data->dest)) < 0) 
     {
 		perror("ping: sending packet");
-		return (-1);
+		return (-1); //! juste s'arrete mais ne renvoi rien dans ping_loop
 	}
-	p->sent++;
+	data->sent++;
 	return (0);
 }
 
@@ -123,6 +176,16 @@ static void handle_reply(t_ping *p, uint8_t *buf, ssize_t n)
 	}
 }
 
+/*
+	1. Preparation de la gestion du signal SIGINT avec la logique de "sigset_t block".
+	2. Initialisation de l'echeance : avec "clock_gettime(CLOCK_MONOTONIC, &next)".
+	3. Envoi du pkt s'il le faut : avec "send_echo(data)".
+	4. Att une reponse ou l'echeance : avec "pselect(data->sock + 1, &rfds, NULL, NULL, &wait, &orig)"".
+	5. Interpreter le resultat de pselect : avec "res"
+		- 1) soit en quittant proprement a cause d'un signal.
+		- 2) soit en recevant le pkt via "recv(data->sock, buf, sizeof(buf), 0)" puis en le lisant avec "handle_reply(data, buf, n)".
+	6. Restaurer le masque des signaux : avec "sigprocmask(SIG_SETMASK, &orig, NULL)".
+*/
 static void ping_loop(t_ping *data)
 {
 	sigset_t        block; //? contient les signaux qu'on veut bloquer temporairement, ici SIGINT
@@ -130,12 +193,12 @@ static void ping_loop(t_ping *data)
 	fd_set          rfds; //? ensemble de descripteurs surveilles par pselect. on y place data->sock
 	struct timespec next, now, wait; //? h prevu pour le prochain envoi | h actuelle | duree max d'attente donne a pselect calcule jusqu'a next
 	uint8_t         buf[1500];
-	ssize_t         n; //? nb d'octets recu
+	ssize_t         n;
 	int             res;
 
 	sigemptyset(&block); //? initialise block comme un ensemble vide par secu
 	sigaddset(&block, SIGINT); //? on ajoute SIGINT
-	sigprocmask(SIG_BLOCK, &block, &orig); //? bloque SIGINT et sauvegarde dans orig le masque precedent
+	sigprocmask(SIG_BLOCK, &block, &orig); //? bloque SIGINT et sauvegarde dans orig le masque precedent avec SIGINT
 	clock_gettime(CLOCK_MONOTONIC, &next);
 	while (!g_stop)
     {
@@ -143,8 +206,8 @@ static void ping_loop(t_ping *data)
 		if (now.tv_sec > next.tv_sec || (now.tv_sec == next.tv_sec && now.tv_nsec >= next.tv_nsec)) //? verifie si now a atteint ou depassé next pour send ou pas
         {
 			send_echo(data);
-			next.tv_sec += 1;
-			continue;
+			next.tv_sec += 1; //? refixe l'echeance du prochain envoi
+			continue; //? retourne au debut de la boucle ou now est recalculé 1/ pour ne pas repeter la meme ligne 2/ si depassement le code on doit re verifier si now >= next av de calculer wait 
 		}
 		wait.tv_sec = next.tv_sec - now.tv_sec;
 		wait.tv_nsec = next.tv_nsec - now.tv_nsec;
@@ -155,11 +218,12 @@ static void ping_loop(t_ping *data)
 		}
 		FD_ZERO(&rfds);
 		FD_SET(data->sock, &rfds);
-		res = pselect(data->sock + 1, &rfds, NULL, NULL, &wait, &orig);
-		if (res) 
+		//? dans le cas ou errno == -1, pselect retablit le signal SIGINT stocké dans &orig pendant l'attente, puis SIGINT agit, met g_stop a 1, et fait sortir interrompt le prog proprement
+		res = pselect(data->sock + 1, &rfds, NULL, NULL, &wait, &orig); //? pselect n'applique &orig que pendant son attente
+		if (res == -1)
         {
 			if (errno == EINTR)
-				continue;
+				continue; //? reevalue g_stop status
 			perror("ping: pselect");
 			break;
 		}
@@ -240,13 +304,20 @@ int main(int argc, char **argv)
 	printf("\n");
 	ping_loop(&data);
 	print_stats(&data);
+	//! gerer l'autre cas de con la
 	close(data.sock);
 	return (data.recv > 0 ? 0 : 1);
 }
 
+//? Ping teste si une machine est joignable et mesure le temps aller-retour (RTT). 
+//? Il envoie une requête ICMP Echo Request ; si la destination la reçoit et accepte d’y répondre, 
+//? elle renvoie une réponse ICMP Echo Reply
+
 //*TODOLIST:
-//- (((j'ai sauté la revolution DNS avec resolve)))
+//- (((j'ai sauté la partie resolve DNS avec resolve)))
 //- reprendre lecture/revision a partir de ping_lopp()/send_echo()
+
+//! - revoir ou se situe le protocole icmp dans les couches reseaux tt ca
 
 /*
 !Foutre ping stats dans une boucle si plusieurs args pour gerer ce cas ? : 

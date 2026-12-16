@@ -42,3 +42,29 @@ pk bloquer SIGINT avec "sigset_t block" passé dans pselect et sigprocmask() ?
 Ici le delai esg au maximum de 1sec. Le blocage avec sigprocmask, combiné au deblocage atomique (// changement de masque) de pselect, ferme cette fenetre et rend l'arret fiable.
 C'est pas si deep que ca mais il peut y avoir du delai au moment de faire ctrl+C si on fait pas ca aussi, voir le prog pourrait rester endormi indefiniment.
 ==>==>==> CE CAS LA N'EST PAS GERE PAR PING INETUTILS CAR SELECT PAS PSELECT ET OUI
+
+=============================================================================================================================================
+
+comment ca marche le checksum ?
+- c'est une empreinte/signature
+
+=============================================================================================================================================
+
+comment est verifie le pkt via le checksum cote recepteur ?
+- "côté récepteur, on additionne tous les mots, y compris le champ checksum. Cela donne S + ~S. Or un nombre et son inverse bit à bit se complètent exactement : 
+chaque position a un 0 d'un côté et un 1 de l'autre, donc la somme vaut 16 bits à 1, soit 0xFFFF."
+{
+  Méthode A : recalculer avec le champ à 0
+  À la réception, tu copies le checksum reçu et tu mets le champ à 0.
+  Tu appelles checksum() sur le message.
+  Tu compares le résultat avec le checksum que tu avais copié. S'ils sont égaux, le paquet est intact.
+  Avec l'exemple du schéma, tu retrouves 0x15C9, qui est bien égal à la valeur reçue.
+  Méthode B : recalculer sans toucher au champ
+  Tu laisses le checksum reçu dans le message et tu additionnes tout :
+  S (la somme des données) + ~S (le checksum reçu) = 0xFFFF.
+  Après l'inversion finale, checksum() renvoie 0.
+  C'est la même vérification vue autrement. La comparaison de la méthode A est faite « dans l'addition » : S + ~S ne donne 0xFFFF que si le checksum reçu est bien l'inverse de S, c'est-à-dire s'il est égal à ce que tu recalcules.
+}
+
+=============================================================================================================================================
+

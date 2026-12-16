@@ -33,7 +33,7 @@ typedef struct s_ping {
 	double              rtt_min; //? sert a calculer les stats de temps aller-retour, la moyenne et l'ecart-type
 	double              rtt_max; //?/
 	double              rtt_sum; //?/
-	double              rtt_sum2;
+	double              rtt_sum2; //?/
 } t_ping;
 
 // ft_ping_display.c
