@@ -72,3 +72,6 @@ comment dest peut me renvoyer un echo reply ? comment connait il la source ?
 - c'est precise dans l'en-tete IPv4 gere par le noyau
 
 =============================================================================================================================================
+
+le PAYLOAD designe quoi au juste deja ? 
+- le payload c'est le "message icmp", pas l'en-tete ipv4, pas l'en-tete icmp

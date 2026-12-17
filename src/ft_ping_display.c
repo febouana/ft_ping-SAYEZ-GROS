@@ -17,26 +17,59 @@ void print_help(void)
 	printf("  -?, --help                 give this help list\n\n");
 }
 
+//? les sprintf sont la pour gerer les codes/types inconnus 
 const char *icmp_err_str(int type, int code)
 {
+	static char buf[64];
+
 	switch (type) 
-    {
-	case ICMP_DEST_UNREACH:
-		switch (code) {
-            case ICMP_NET_UNREACH:  return ("Destination Net Unreachable");
-            case ICMP_HOST_UNREACH: return ("Destination Host Unreachable");
-            case ICMP_PROT_UNREACH: return ("Destination Protocol Unreachable");
-            case ICMP_PORT_UNREACH: return ("Destination Port Unreachable");
-            case ICMP_FRAG_NEEDED:  return ("frag needed and DF set");
-            default:                return ("Dest Unreachable, Bad Code");}
-	case ICMP_SOURCE_QUENCH: return ("Source Quench");
-	case ICMP_REDIRECT:      return ("Redirect");
-	case ICMP_TIME_EXCEEDED:
-		return (code == ICMP_EXC_TTL ? "Time to live exceeded"
-		                            : "Frag reassembly time exceeded");
-	case ICMP_PARAMETERPROB: return ("Parameter problem");
-	default:                 return ("Bad ICMP type");
+	{
+	case ICMP_DEST_UNREACH: //? destination inaccessible
+		switch (code) 
+		{
+		case ICMP_NET_UNREACH:    return("Destination Net Unreachable");
+		case ICMP_HOST_UNREACH:   return("Destination Host Unreachable");
+		case ICMP_PROT_UNREACH:   return("Destination Protocol Unreachable");
+		case ICMP_PORT_UNREACH:   return("Destination Port Unreachable");
+		case ICMP_FRAG_NEEDED:    return("Fragmentation needed and DF set");
+		case ICMP_SR_FAILED:      return("Source Route Failed");
+		case ICMP_NET_UNKNOWN:    return("Network Unknown");
+		case ICMP_HOST_UNKNOWN:   return("Host Unknown");
+		case ICMP_HOST_ISOLATED:  return("Source Host Isolated");
+		case ICMP_NET_ANO:        return("Destination Network Prohibited");
+		case ICMP_HOST_ANO:       return("Destination Host Prohibited");
+		case ICMP_NET_UNR_TOS:    return("Destination Net Unreachable for Type of Service");
+		case ICMP_HOST_UNR_TOS:   return("Destination Host Unreachable for Type of Service");
+		case ICMP_PKT_FILTERED:   return("Packet filtered");
+		case ICMP_PREC_VIOLATION: return("Precedence Violation");
+		case ICMP_PREC_CUTOFF:    return("Precedence Cutoff");
+		}
+		snprintf(buf, sizeof(buf), "Dest Unreachable, Bad Code: %d", code);
+		return(buf);
+	case ICMP_SOURCE_QUENCH: //? demande de ralentissement
+		return("Source Quench");
+	case ICMP_REDIRECT: //? redirection
+		switch (code) 
+		{
+		case ICMP_REDIR_NET:     return("Redirect Network");
+		case ICMP_REDIR_HOST:    return("Redirect Host");
+		case ICMP_REDIR_NETTOS:  return("Redirect Type of Service and Network");
+		case ICMP_REDIR_HOSTTOS: return("Redirect Type of Service and Host");
+		}
+		snprintf(buf, sizeof(buf), "Redirect, Bad Code: %d", code);
+		return(buf);
+	case ICMP_TIME_EXCEEDED: //? delai depasse
+		if (code == ICMP_EXC_TTL)
+			return("Time to live exceeded");
+		if (code == ICMP_EXC_FRAGTIME)
+			return("Frag reassembly time exceeded");
+		snprintf(buf, sizeof(buf), "Time exceeded, Bad Code: %d", code);
+		return(buf);
+	case ICMP_PARAMETERPROB: //? probleme dans 'en-tete IP
+		return("Parameter problem");
 	}
+	snprintf(buf, sizeof(buf), "Bad ICMP type: %d", type);
+	return(buf);
 }
 
 void dump_ip_header(const struct ip *ip, const struct icmp *ic)

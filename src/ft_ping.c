@@ -64,7 +64,7 @@ static uint16_t checksum(void *buf, size_t len)
 	//? retenue circulaire (end-around carry), on va REPLIER les 16bits toleres et ceux qui debordent possiblement
 	while (sum >> 16) //? while car apres une addition il est possible qu'on redeborde encore
 		sum = (sum & 0xffff) + (sum >> 16);
-	return (htons((uint16_t)~sum)); //? "~sum" inverse tous les bits
+	return(htons((uint16_t)~sum)); //? "~sum" inverse tous les bits
 }
 
 //? n'accepte pas les adresses IPv6 comme le ping d'inetutils 2.0
@@ -77,13 +77,13 @@ static int resolve(t_ping *data)
 	hints.ai_family = AF_INET; //? famille d'adresse a resoudre : IPv4
 	hints.ai_socktype = SOCK_RAW; //? type de socket et protocole associés : raw socket
 	if (getaddrinfo(data->host, NULL, &hints, &res) != 0 || !res)
-		return (-1);
+		return(-1);
 	//? ai_addr devient la nvl dest utile pour sendto
 	ft_memcpy(&data->dest, res->ai_addr, sizeof(data->dest));
-	freeaddrinfo(res); //! libere les infos allouées mais reste tjr still recheable, pas nous mais la libc (==> essayer directement avec adresse ip valide pour tester)
+	freeaddrinfo(res); //? libere les infos allouées mais reste tjr still recheable, pas nous mais la libc (==> essayer directement avec adresse ip valide pour tester)
 	//? conversion de l'adresse binaire en txt printable
 	inet_ntop(AF_INET, &data->dest.sin_addr, data->ip_str, sizeof(data->ip_str));
-	return (0);
+	return(0);
 }
 
 /*
@@ -117,62 +117,74 @@ static int send_echo(t_ping *data)
 	if (sendto(data->sock, pkt, sizeof(pkt), 0, (struct sockaddr *)&data->dest, sizeof(data->dest)) < 0) 
     {
 		perror("ping: sending packet");
-		return (-1); //? juste s'arrete mais ne renvoi rien dans ping_loop (reproduit le comportement de inetutils 2.0 comme ca)
+		return(-1); //? juste s'arrete mais ne renvoi rien dans ping_loop (reproduit le comportement de inetutils 2.0 comme ca)
 	}
 	data->sent++;
-	return (0);
+	return(0);
 }
 
-static void handle_reply(t_ping *p, uint8_t *buf, ssize_t n)
+/*
+	1. Verifier et decoder les en-tetes
+	2. Si c'est une reponse ECHO REPLY :
+		2.1 Verifie que l'id ICMP stocké dans la reponse est bien celui du processus (data->id) et aussi l'horodotage. return si soucis.
+		2.2 Recupere l'horodotage , compare avec l'heure actuelle et calcul le RTT en millisecondes. met a jour rtt_min, rtt_max, rtt_sum et rtt_sum au carre.
+		2.3 Puis affiche la taille du msg ICMP, l'adresse src, sqc, le TTL et le champs de reponse.
+	3. Sinon :
+*/
+
+//? inet_ntop() = convertie une adresse ip du binaire au texte 
+//? ntohs() = convertie un entier de 16bits de l'ordre des octets reseau vers l'ordre utilise par la machine ("network to host short")
+
+static void handle_reply(t_ping *data, uint8_t *buf, ssize_t n)
 {
-	struct ip      *ip = (struct ip *)buf;
-	struct icmp    *ic;
+	struct ip      *ip = (struct ip *)buf; //? on donne tout, mais il pointera que sur le debut du pkt, soit en-tete IPv4
+	struct icmp    *ic; //? requete icmp (en-tete ICMP + payload)
 	struct timeval  now, sent;
 	char            from[INET_ADDRSTRLEN];
-	int             hl, len;
+	int             hl, len; //? len de l'en-tete ip | len du msg icmp (en tete icmp comprise)
 	double          rtt;
 
-	if (n < (ssize_t)sizeof(struct ip))
+	//? ssize_t pas size_t car n peut valoir -1
+	if (n < (ssize_t)sizeof(struct ip)) //? total doit > len en-tete IPv4
 		return;
-	hl = ip->ip_hl << 2;
-	if (n < hl + ICMP_MINLEN)
+	hl = ip->ip_hl << 2; //? ip_hl (IHL) donne la longueur en 32bits(5x4octets car 32/8=4). ici decaler de 2 (<< 2) revient a multiplier par 4. 5x4octets par grp = 20octets (ce qu'on cherche pour lire/exploiter le res)
+	if (n < hl + ICMP_MINLEN) //? doit contenir aussi la taille de l'en-tete icmp complet
 		return;
-	len = (int)n - hl;
-	ic = (struct icmp *)(buf + hl);
-	inet_ntop(AF_INET, &ip->ip_src, from, sizeof(from));
-
-	if (ic->icmp_type == ICMP_ECHOREPLY) 
+	len = (int)n - hl; //? n doit > en-tete icmp + msg icmp
+	ic = (struct icmp *)(buf + hl); //? on donne a la struct ic l'en-tete icmp + msg icmp, soit buf + on avance jusqu'a la fin de hl
+	inet_ntop(AF_INET, &ip->ip_src, from, sizeof(from)); //? convertie l'adresse source de l'IPv4 stocké en binaire non lisible en txt
+	if (ic->icmp_type == ICMP_ECHOREPLY)
     {
-		if (ntohs(ic->icmp_id) != p->id || len < ICMP_MINLEN + (int)sizeof(sent))
-			return;
+		if (ntohs(ic->icmp_id) != data->id || len < ICMP_MINLEN + (int)sizeof(sent))
+			return; //? quitte pour ne pas lire au dela 
 		gettimeofday(&now, NULL);
 		ft_memcpy(&sent, ic->icmp_data, sizeof(sent));
 		rtt = (now.tv_sec - sent.tv_sec) * 1000.0 + (now.tv_usec - sent.tv_usec) / 1000.0;
-		p->recv++;
-		if (p->recv == 1 || rtt < p->rtt_min) 
-            p->rtt_min = rtt;
-		if (p->recv == 1 || rtt > p->rtt_max) 
-            p->rtt_max = rtt;
-		p->rtt_sum += rtt;
-		p->rtt_sum2 += rtt * rtt;
+		data->recv++;
+		if (data->recv == 1 || rtt < data->rtt_min) 
+            data->rtt_min = rtt;
+		if (data->recv == 1 || rtt > data->rtt_max) 
+            data->rtt_max = rtt;
+		data->rtt_sum += rtt;
+		data->rtt_sum2 += rtt * rtt;
 		printf("%d bytes from %s: icmp_seq=%u ttl=%d time=%.3f ms\n", len, from, ntohs(ic->icmp_seq), ip->ip_ttl, rtt);
 	}
-    else 
+    else
     {
-		struct ip   *oip = (struct ip *)ic->icmp_data;
-		struct icmp *oic;
-		int          ohl;
+		struct ip   *oip = (struct ip *)ic->icmp_data; //? en-tete ipv4 d'origine
+		struct icmp *oic; //? requete icmp d'origine
+		int          ohl; //? len de l'en-tete ipv4 d'origine
 
-		if (len < ICMP_MINLEN + (int)sizeof(struct ip))
-			return;
-		ohl = oip->ip_hl << 2;
-		if (len < ICMP_MINLEN + ohl + ICMP_MINLEN || oip->ip_p != IPPROTO_ICMP)
-			return;
-		oic = (struct icmp *)((uint8_t *)oip + ohl);
-		if (oic->icmp_type != ICMP_ECHO || ntohs(oic->icmp_id) != p->id)
+		if (len < ICMP_MINLEN + (int)sizeof(struct ip)) //? assez de donnee pour contenir au moins l'en-tete icmp exterieur et l'en-tete ipv4 d'origine ?
+			return; //? quitte pour ne pas lire au dela 
+		ohl = oip->ip_hl << 2; //?/
+		if (len < ICMP_MINLEN + ohl + ICMP_MINLEN || oip->ip_p != IPPROTO_ICMP) //? est ce que len < taille en-tete de l'erreur icmp exterieure + taille en-tete ipv4 d'origine + taille en-tete icmp d'origine || bon protocole ?
+			return; //? quitte pour ne pas lire au dela 
+		oic = (struct icmp *)((uint8_t *)oip + ohl); //? pointe vers le debut du pkt (oip) et avance/pointe juste apres ohl (taille de l'en-tete ipv4)
+		if (oic->icmp_type != ICMP_ECHO || ntohs(oic->icmp_id) != data->id)
 			return;
 		printf("%d bytes from %s: %s\n", len, from, icmp_err_str(ic->icmp_type, ic->icmp_code));
-		if (p->verbose)
+		if (data->verbose)
 			dump_ip_header(oip, oic);
 	}
 }
@@ -238,7 +250,7 @@ static int ping_loop(t_ping *data)
 		}
 	}
 	sigprocmask(SIG_SETMASK, &orig, NULL);
-	return (0);
+	return(0);
 }
 
 /*
@@ -263,7 +275,7 @@ int main(int argc, char **argv)
 		if (!ft_strcmp(argv[opt], "-?") || !ft_strcmp(argv[opt], "--help")) 
         {
 			print_help();
-			return (0);
+			return(0);
 		}
 	}
 	while ((opt = getopt(argc, argv, "v")) != -1) 
@@ -279,6 +291,7 @@ int main(int argc, char **argv)
 	}
 	// printf("optind=%d(after while)\n", optind);
 	//? optind repart sur l'index du premier argument non option mm si depassé (ex: ./ft_ping example.com -v) et ne tombe pas dans le if 
+	//? opt reorganise les options pour les mettre avant les arguments (pete sa mere)
 	if (optind >= argc) 
     {
 		fprintf(stderr, "ping: missing host operand\n");
@@ -287,44 +300,44 @@ int main(int argc, char **argv)
 	
 	data.host = argv[optind];
 	// printf("argv[optind]=%s\n", argv[optind]);
+	// printf("argv[optind + 1]==%s\n", argv[optind + 1]);
 	if (resolve(&data) < 0) 
     {
 		fprintf(stderr, "ping: unknown host\n");
-		return (1);
+		return(1);
 	}
 	data.sock = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
 	if (data.sock < 0) 
     {
-		fprintf(stderr, "ping: Lacking privilege for icmp socket.\n"); //? sudo
-		return (1);
+		fprintf(stderr, "ping: Lacking privilege for icmp socket.\n");
+		return(1);
 	}
 	data.id = getpid() & 0xffff; //? & 0xffff conserve seulement les 16 bits de poids faible du PID. 0xffff correspond à seize bits à 1. C’est adapté parce que p.id est un uint16_t et que le champ identifiant ICMP fait 16 bits. Cet identifiant sert ensuite à reconnaître les réponses qui correspondent aux requêtes envoyées par ce processus. Le masque est explicite, mais comme p.id est déjà un uint16_t, l’affectation tronquerait de toute façon les bits au-delà de 16. Dans send_echo, htons(p->id) convertit ensuite l’identifiant en ordre d’octets réseau pour le paquet.
 	ft_memset(&sa, 0, sizeof(sa));
 	sa.sa_handler = on_sigint;
-	sigaction(SIGINT, &sa, NULL); //? ctrl+C
+	sigaction(SIGINT, &sa, NULL);
 	printf("PING %s (%s): %d data bytes", data.host, data.ip_str, DATALEN);
-	if (data.verbose) //? indique en plus si -v l'id du process
+	if (data.verbose)
 		printf(", id 0x%04x = %u", data.id, data.id); 
 	printf("\n");
 	ping_loop(&data);
 	print_stats(&data);
 	//! gerer l'autre cas de con la
 	close(data.sock);
-	return (data.recv > 0 ? 0 : 1);
+	return(data.recv > 0 ? 0 : 1);
 }
 
 //? Ping teste si une machine est joignable et mesure le temps aller-retour (RTT). 
 //? Il envoie une requête ICMP Echo Request ; si la destination la reçoit et accepte d’y répondre, 
 //? elle renvoie une réponse ICMP Echo Reply
 
-//? Utile pour tester :
-//? sudo unshare --net ./ft_ping 198.51.100.1 (test sur un espace reseau isole sans route vers l'exterieur)
+//+ Utile pour tester :
+//+ sudo unshare --net ./ft_ping 198.51.100.1 (test sur un espace reseau isole sans route vers l'exterieur)
 
 //*TODOLIST:
-//- reviser handle_reply()
-//- reviser + mettre au propre ft_ping_display.c
+//- reviser dump_ip_header(), ping_stats()
+
 //- revoir ou se situe le protocole icmp dans les couches reseaux tt ca
-// - reorganiser au propre les fichiers et fonctions
 
 //! -  Foutre ping stats dans une boucle si plusieurs args pour gerer ce cas ? : 
 /*
@@ -342,3 +355,5 @@ PING google.com (142.251.39.206): 56 data bytes
 --- google.com ping statistics ---
 1 packets transmitted, 0 packets received, 100% packet loss
 */
+
+// - modifier le ttl avec setsockopt() pour tester des cas ?
