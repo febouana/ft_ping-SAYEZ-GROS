@@ -22,7 +22,7 @@
 
 typedef struct s_ping {
 	int                 sock; //? socket ICMP
-	int                 verbose;
+	int                 opt_verbose;
 	uint16_t            id; //? identifie les pkt de ce processus
 	uint16_t            seq;
 	struct sockaddr_in  dest; //? adresse IPv4 (a joindre)

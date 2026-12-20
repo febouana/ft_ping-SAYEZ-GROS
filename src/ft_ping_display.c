@@ -88,17 +88,48 @@ void dump_ip_header(const struct ip *ip, const struct icmp *ic)
 	printf("ICMP: type %u, code %u, size %u, id 0x%04x, seq 0x%04x\n", ic->icmp_type, ic->icmp_code, ntohs(ip->ip_len) - hl, ntohs(ic->icmp_id), ntohs(ic->icmp_seq));
 }
 
-void print_stats(t_ping *p)
+void print_stats(t_ping *data)
 {
-	long   loss = p->sent ? (p->sent - p->recv) * 100 / p->sent : 0;
+	long   loss = data->sent ? (data->sent - data->recv) * 100 / data->sent : 0;
 	double avg, var;
 
-	printf("--- %s ping statistics ---\n", p->host);
-	printf("%ld packets transmitted, %ld packets received, %ld%% packet loss\n", p->sent, p->recv, loss);
-	if (p->recv > 0) 
+	printf("--- %s ping statistics ---\n", data->host);
+	printf("%ld packets transmitted, %ld packets received, %ld%% packet loss\n", data->sent, data->recv, loss);
+	if (data->recv > 0) 
     {
-		avg = p->rtt_sum / p->recv;
-		var = p->rtt_sum2 / p->recv - avg * avg;
-		printf("round-trip min/avg/max/stddev = %.3f/%.3f/%.3f/%.3f ms\n", p->rtt_min, avg, p->rtt_max, sqrt(var > 0 ? var : 0));
+		avg = data->rtt_sum / data->recv;
+		var = data->rtt_sum2 / data->recv - avg * avg;
+		printf("round-trip min/avg/max/stddev = %.3f/%.3f/%.3f/%.3f ms\n", data->rtt_min, avg, data->rtt_max, sqrt(var > 0 ? var : 0));
 	}
 }
+
+// void multiple_host(char **argv, int optind, int opt_verbose)
+// {
+// 	while (argv[optind])
+// 	{
+// 		struct addrinfo hints;
+// 		struct addrinfo *res;
+// 		t_ping data;
+
+// 		ft_memset(&data, 0, sizeof(data));
+// 		ft_memset(&hints, 0, sizeof(hints));
+// 		hints.ai_family = AF_INET;
+// 		hints.ai_socktype = SOCK_RAW;
+// 		data.host = argv[optind];
+// 		if (getaddrinfo(data.host, NULL, &hints, &res)  != 0 || !res)
+// 		{
+// 			fprintf(stderr, "ping: unknown host\n");
+// 			optind++;
+// 			continue; //!
+// 		}
+// 		inet_ntop(AF_INET, &data.dest.sin_addr, data.ip_str, sizeof(data.ip_str));
+// 		ft_memcpy(&data.dest, res->ai_addr, sizeof(data.dest));
+// 		freeaddrinfo(res);
+// 		printf("PING %s (%s): %d data bytes", data.host, data.ip_str, DATALEN);
+// 		if (opt_verbose)
+// 			printf(", id 0x%04x = %u", data.id, data.id); 
+// 		printf("--- %s ping statistics ---\n", data.host);
+// 		printf("1 packets transmitted, 0 packets received, 100% packet loss");
+// 		optind++;
+// 	}
+// }	

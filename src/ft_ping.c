@@ -184,7 +184,7 @@ static void handle_reply(t_ping *data, uint8_t *buf, ssize_t n)
 		if (oic->icmp_type != ICMP_ECHO || ntohs(oic->icmp_id) != data->id)
 			return;
 		printf("%d bytes from %s: %s\n", len, from, icmp_err_str(ic->icmp_type, ic->icmp_code));
-		if (data->verbose)
+		if (data->opt_verbose)
 			dump_ip_header(oip, oic);
 	}
 }
@@ -253,6 +253,30 @@ static int ping_loop(t_ping *data)
 	return(0);
 }
 
+
+static void multiple_host(char **argv, int optind, int opt_verbose, uint16_t id)
+{
+	while (argv[optind])
+	{
+		t_ping data;
+
+		ft_memset(&data, 0, sizeof(data));
+		data.host = argv[optind];
+		if (resolve(&data) < 0)
+		{
+			fprintf(stderr, "ping: unknown host\n");
+			return;
+		}
+		printf("PING %s (%s): %d data bytes", data.host, data.ip_str, DATALEN);
+		if (opt_verbose)
+			printf(", id 0x%04x = %u", id, id); 
+		printf("\n");
+		printf("--- %s ping statistics ---\n", data.host);
+		printf("1 packets transmitted, 0 packets received, 100%% packet loss\n");
+		optind++;
+	}
+}	
+
 /*
 RAPPEL OPT :
 getopt() sert a parcourir les args et a reconnaitre les options (ici -v).
@@ -282,7 +306,7 @@ int main(int argc, char **argv)
     {
 		// printf("opt=%c|optind=%d\n", optopt, optind);
 		if (opt == 'v')
-			data.verbose = 1;
+			data.opt_verbose = 1;
 		else 
         {
 			fprintf(stderr, "ping: invalid option -- '%c'\n", optopt);
@@ -290,8 +314,7 @@ int main(int argc, char **argv)
 		}
 	}
 	// printf("optind=%d(after while)\n", optind);
-	//? optind repart sur l'index du premier argument non option mm si depassé (ex: ./ft_ping example.com -v) et ne tombe pas dans le if 
-	//? opt reorganise les options pour les mettre avant les arguments (pete sa mere)
+	//? opt reorganise les options pour les mettre avant les arguments (== pete sa mere)
 	if (optind >= argc) 
     {
 		fprintf(stderr, "ping: missing host operand\n");
@@ -317,12 +340,13 @@ int main(int argc, char **argv)
 	sa.sa_handler = on_sigint;
 	sigaction(SIGINT, &sa, NULL);
 	printf("PING %s (%s): %d data bytes", data.host, data.ip_str, DATALEN);
-	if (data.verbose)
+	if (data.opt_verbose)
 		printf(", id 0x%04x = %u", data.id, data.id); 
 	printf("\n");
 	ping_loop(&data);
 	print_stats(&data);
-	//! gerer l'autre cas de con la
+	if (argv[optind + 1])
+		multiple_host(argv, optind + 1, data.opt_verbose, data.id);
 	close(data.sock);
 	return(data.recv > 0 ? 0 : 1);
 }
@@ -337,7 +361,12 @@ int main(int argc, char **argv)
 //*TODOLIST:
 //- reviser dump_ip_header(), ping_stats()
 
+// - reviser ping_stats() //!!!!!!
+
+//- c'est quoi le ttl deja frr ?
 //- revoir ou se situe le protocole icmp dans les couches reseaux tt ca
+
+
 
 //! -  Foutre ping stats dans une boucle si plusieurs args pour gerer ce cas ? : 
 /*
