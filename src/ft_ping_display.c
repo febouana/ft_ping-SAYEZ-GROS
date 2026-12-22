@@ -120,7 +120,7 @@ void print_stats(t_ping *data)
 // 		{
 // 			fprintf(stderr, "ping: unknown host\n");
 // 			optind++;
-// 			continue; //!
+// 			continue;
 // 		}
 // 		inet_ntop(AF_INET, &data.dest.sin_addr, data.ip_str, sizeof(data.ip_str));
 // 		ft_memcpy(&data.dest, res->ai_addr, sizeof(data.dest));

@@ -245,6 +245,13 @@ static int ping_loop(t_ping *data)
 		if (res == 1)
         {
 			n = recv(data->sock, buf, sizeof(buf), 0);
+			if (n < 0)
+			{
+				if (errno == EINTR)
+					continue; //? reevalue g_stop status
+				perror("ping: recv");
+				break;
+			}
 			if (n > 0)
 				handle_reply(data, buf, n);
 		}
@@ -252,7 +259,6 @@ static int ping_loop(t_ping *data)
 	sigprocmask(SIG_SETMASK, &orig, NULL);
 	return(0);
 }
-
 
 static void multiple_host(char **argv, int optind, int opt_verbose, uint16_t id)
 {
@@ -359,30 +365,10 @@ int main(int argc, char **argv)
 //+ sudo unshare --net ./ft_ping 198.51.100.1 (test sur un espace reseau isole sans route vers l'exterieur)
 
 //*TODOLIST:
-//- reviser dump_ip_header(), ping_stats()
-
-// - reviser ping_stats() //!!!!!!
+//- reviser dump_ip_header(), ping_stats() //!
 
 //- c'est quoi le ttl deja frr ?
 //- revoir ou se situe le protocole icmp dans les couches reseaux tt ca
 
 
-
-//! -  Foutre ping stats dans une boucle si plusieurs args pour gerer ce cas ? : 
-/*
- » iping google.com google.com google.com
-PING google.com (142.251.39.206): 56 data bytes
-64 bytes from 142.251.39.206: icmp_seq=0 ttl=115 time=3.046 ms
-64 bytes from 142.251.39.206: icmp_seq=1 ttl=115 time=3.347 ms
-^C--- google.com ping statistics ---
-2 packets transmitted, 2 packets received, 0% packet loss
-round-trip min/avg/max/stddev = 3.046/3.196/3.347/0.151 ms
-PING google.com (142.251.39.206): 56 data bytes
---- google.com ping statistics ---
-1 packets transmitted, 0 packets received, 100% packet loss
-PING google.com (142.251.39.206): 56 data bytes
---- google.com ping statistics ---
-1 packets transmitted, 0 packets received, 100% packet loss
-*/
-
-// - modifier le ttl avec setsockopt() pour tester des cas ?
+// - modifier le ttl avec setsockopt() pour tester des cas ? //! j'ai r compris
