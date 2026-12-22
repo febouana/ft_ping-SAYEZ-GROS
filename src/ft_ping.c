@@ -116,7 +116,7 @@ static int send_echo(t_ping *data)
 	data->seq++;
 	if (sendto(data->sock, pkt, sizeof(pkt), 0, (struct sockaddr *)&data->dest, sizeof(data->dest)) < 0) 
     {
-		perror("ping: sending packet");
+		perror("ft_ping: sending packet");
 		return(-1); //? juste s'arrete mais ne renvoi rien dans ping_loop (reproduit le comportement de inetutils 2.0 comme ca)
 	}
 	data->sent++;
@@ -131,10 +131,8 @@ static int send_echo(t_ping *data)
 		2.3 Puis affiche la taille du msg ICMP, l'adresse src, sqc, le TTL et le champs de reponse.
 	3. Sinon :
 */
-
 //? inet_ntop() = convertie une adresse ip du binaire au texte 
 //? ntohs() = convertie un entier de 16bits de l'ordre des octets reseau vers l'ordre utilise par la machine ("network to host short")
-
 static void handle_reply(t_ping *data, uint8_t *buf, ssize_t n)
 {
 	struct ip      *ip = (struct ip *)buf; //? on donne tout, mais il pointera que sur le debut du pkt, soit en-tete IPv4
@@ -239,7 +237,7 @@ static int ping_loop(t_ping *data)
         {
 			if (errno == EINTR) //? == interrompu par un autre signal (//SIGINT)
 				continue; //? reevalue g_stop status
-			perror("ping: pselect");
+			perror("ft_ping: pselect");
 			break;
 		}
 		if (res == 1)
@@ -249,7 +247,7 @@ static int ping_loop(t_ping *data)
 			{
 				if (errno == EINTR)
 					continue; //? reevalue g_stop status
-				perror("ping: recv");
+				perror("ft_ping: recv");
 				break;
 			}
 			if (n > 0)
@@ -270,7 +268,7 @@ static void multiple_host(char **argv, int optind, int opt_verbose, uint16_t id)
 		data.host = argv[optind];
 		if (resolve(&data) < 0)
 		{
-			fprintf(stderr, "ping: unknown host\n");
+			fprintf(stderr, "ft_ping: unknown host\n");
 			return;
 		}
 		printf("PING %s (%s): %d data bytes", data.host, data.ip_str, DATALEN);
@@ -302,7 +300,7 @@ int main(int argc, char **argv)
 	opterr = 0; //? opterr n'affiche pas son propre msg d'erreur car == 0, on affiche le notre si besoin dans le else
 	for (opt = 1; opt < argc; opt++) 
     {
-		if (!ft_strcmp(argv[opt], "-?") || !ft_strcmp(argv[opt], "--help")) 
+		if (!ft_strcmp(argv[opt], "--help")) 
         {
 			print_help();
 			return(0);
@@ -315,7 +313,12 @@ int main(int argc, char **argv)
 			data.opt_verbose = 1;
 		else 
         {
-			fprintf(stderr, "ping: invalid option -- '%c'\n", optopt);
+			if (optopt == '?')
+			{
+				print_help();
+				return(0);
+			}
+			fprintf(stderr, "ft_ping: invalid option -- '%c'\n", optopt);
 			usage_error();
 		}
 	}
@@ -323,7 +326,7 @@ int main(int argc, char **argv)
 	//? opt reorganise les options pour les mettre avant les arguments (== pete sa mere)
 	if (optind >= argc) 
     {
-		fprintf(stderr, "ping: missing host operand\n");
+		fprintf(stderr, "ft_ping: missing host operand\n");
 		usage_error();
 	}
 	
@@ -332,15 +335,19 @@ int main(int argc, char **argv)
 	// printf("argv[optind + 1]==%s\n", argv[optind + 1]);
 	if (resolve(&data) < 0) 
     {
-		fprintf(stderr, "ping: unknown host\n");
+		fprintf(stderr, "ft_ping: unknown host\n");
 		return(1);
 	}
 	data.sock = socket(AF_INET, SOCK_RAW, IPPROTO_ICMP);
 	if (data.sock < 0) 
     {
-		fprintf(stderr, "ping: Lacking privilege for icmp socket.\n");
+		fprintf(stderr, "ft_ping: Lacking privilege for icmp socket.\n");
 		return(1);
 	}
+	//? autoriser l'acces au broadcast (255) de l'ip de la machine hote
+	int broadcast = 1;
+	if (setsockopt(data.sock, SOL_SOCKET, SO_BROADCAST, &broadcast, sizeof(broadcast)) < 0)
+		perror("setsockopt SO_BROADCAST");
 	data.id = getpid() & 0xffff; //? & 0xffff conserve seulement les 16 bits de poids faible du PID. 0xffff correspond à seize bits à 1. C’est adapté parce que p.id est un uint16_t et que le champ identifiant ICMP fait 16 bits. Cet identifiant sert ensuite à reconnaître les réponses qui correspondent aux requêtes envoyées par ce processus. Le masque est explicite, mais comme p.id est déjà un uint16_t, l’affectation tronquerait de toute façon les bits au-delà de 16. Dans send_echo, htons(p->id) convertit ensuite l’identifiant en ordre d’octets réseau pour le paquet.
 	ft_memset(&sa, 0, sizeof(sa));
 	sa.sa_handler = on_sigint;

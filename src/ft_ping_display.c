@@ -2,7 +2,7 @@
 
 void usage_error(void)
 {
-	fprintf(stderr, "Try 'ping -?' for more information.\n");
+	fprintf(stderr, "Try './ft_ping --help' or './ft_ping -?' for more information.\n");
 	exit(64);
 }
 
@@ -118,7 +118,7 @@ void print_stats(t_ping *data)
 // 		data.host = argv[optind];
 // 		if (getaddrinfo(data.host, NULL, &hints, &res)  != 0 || !res)
 // 		{
-// 			fprintf(stderr, "ping: unknown host\n");
+// 			fprintf(stderr, "ft_ping: unknown host\n");
 // 			optind++;
 // 			continue;
 // 		}
